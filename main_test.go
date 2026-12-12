@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -647,4 +651,51 @@ func TestDump800AFPacketFileStore(t *testing.T) {
 	if len(tms) != 8 {
 		t.Errorf("Unexpected number of suricata_filestore_open_files_max_hit: %v", len(tms))
 	}
+}
+
+func TestEnsureConnectionAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "suricata.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The old connection must fail on the first write after restart.
+	client := NewSuricataClient(path)
+	defer client.Close()
+	stale, peer := net.Pipe()
+	client.conn = stale
+	peer.Close()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := listener.Accept()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Error(err)
+			return
+		}
+		scanner := bufio.NewScanner(conn)
+		for _, want := range []string{`{"version":"0.2"}`, `{"command":"uptime"}`} {
+			if !scanner.Scan() || scanner.Text() != want {
+				t.Errorf("expected %s, got %q (scan error: %v)", want, scanner.Text(), scanner.Err())
+				return
+			}
+			if _, err := fmt.Fprintln(conn, `{"return":"OK","message":1}`); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+
+	if err := client.EnsureConnection(); err != nil {
+		t.Error(err)
+	}
+	listener.Close()
+	<-done
 }
