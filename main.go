@@ -496,6 +496,7 @@ func (c *SuricataClient) Handshake() error {
 
 	_, err = fmt.Fprintf(c.conn, "%s\n", string(cmdData))
 	if err != nil {
+		c.Close()
 		return fmt.Errorf("failed to write to Suricata: %w", err)
 	}
 
@@ -532,6 +533,7 @@ func (c *SuricataClient) Uptime() (uint64, error) {
 
 	_, err = fmt.Fprintf(c.conn, "%s\n", string(cmdData))
 	if err != nil {
+		c.Close()
 		return 0, fmt.Errorf("failed to write to Suricata: %w", err)
 	}
 
@@ -575,6 +577,7 @@ func (c *SuricataClient) DumpCounters() (map[string]any, error) {
 
 	_, err = fmt.Fprintf(c.conn, "%s\n", string(cmdData))
 	if err != nil {
+		c.Close()
 		return nil, fmt.Errorf("failed to write to Suricata: %w", err)
 	}
 
